@@ -67,7 +67,7 @@
           const isBite = phase === 'bite';
           overlay.innerHTML = `
             <div class="pv-modal fishing-modal">
-              <div class="pv-pond ${isBite ? 'splashing' : ''}">
+              <div class="pv-pond ${isBite ? 'splashing' : ''}" style="cursor:pointer;">
                 <div class="pv-bobber ${isBite ? 'bite' : ''}">🔴</div>
                 <div class="pv-ripple"></div>
                 <div class="pv-pond-msg">${isBite ? '❗ TAP NOW! ❗' : 'Waiting for a nibble...'}</div>
@@ -78,7 +78,7 @@
               </div>
             </div>
           `;
-          overlay.querySelector('[data-role="hook"]').addEventListener('click', () => {
+          const handleHook = () => {
             if (phase === 'bite') {
               audio.playBounce();
               phase = 'reel';
@@ -92,7 +92,14 @@
               phase = 'cast';
               render();
             }
-          });
+          };
+          overlay.querySelector('[data-role="hook"]').addEventListener('click', handleHook);
+          const pondEl = overlay.querySelector('.pv-pond');
+          if (pondEl) {
+            pondEl.addEventListener('click', () => {
+              if (phase === 'bite') handleHook();
+            });
+          }
           overlay.querySelector('[data-role="close"]').addEventListener('click', () => {
             cleanup();
             onClose();
@@ -103,7 +110,7 @@
               <div class="pv-modal-emoji">🐟💨</div>
               <h2>Reel It In!</h2>
               <p>Tap <strong>REEL!</strong> when the bobber is inside the green bar!</p>
-              <div class="pv-reel-track">
+              <div class="pv-reel-track" style="cursor:pointer;">
                 <div class="pv-reel-zone" style="left:${targetStart * 100}%;width:${rod.zoneWidth * 100}%;"></div>
                 <div class="pv-reel-marker" data-role="marker" style="left:${reelPos * 100}%;"></div>
               </div>
@@ -114,10 +121,10 @@
               </div>
             </div>
           `;
-          overlay.querySelector('[data-role="reel-tap"]').addEventListener('click', () => {
+          const handleReelTap = () => {
             const inside = reelPos >= targetStart && reelPos <= targetStart + rod.zoneWidth;
             if (inside) {
-              progress = Math.min(100, progress + 28);
+              progress = Math.min(100, progress + 32);
               audio.playCoin();
               targetStart = Math.max(0.08, Math.min(0.92 - rod.zoneWidth, Math.random() * (0.84 - rod.zoneWidth) + 0.08));
               const zoneEl = overlay.querySelector('.pv-reel-zone');
@@ -126,10 +133,13 @@
                 finishCatch();
               }
             } else {
-              progress = Math.max(10, progress - 12);
+              progress = Math.max(8, progress - 7);
               audio.playClick();
             }
-          });
+          };
+          overlay.querySelector('[data-role="reel-tap"]').addEventListener('click', handleReelTap);
+          const trackEl = overlay.querySelector('.pv-reel-track');
+          if (trackEl) trackEl.addEventListener('click', handleReelTap);
           overlay.querySelector('[data-role="close"]').addEventListener('click', () => {
             cleanup();
             onClose();
@@ -188,16 +198,16 @@
           }
         } else if (phase === 'bite') {
           timer += dt;
-          if (timer >= 2.8) {
+          if (timer >= 4.0) {
             phase = 'cast';
             render();
           }
         } else if (phase === 'reel') {
-          const speed = 0.85;
+          const speed = 0.68;
           reelPos += reelDir * speed * dt;
           if (reelPos >= 0.96) { reelPos = 0.96; reelDir = -1; }
           if (reelPos <= 0.04) { reelPos = 0.04; reelDir = 1; }
-          progress = Math.max(5, progress - dt * 6);
+          progress = Math.max(8, progress - dt * 3.5);
           const mk = overlay.querySelector('[data-role="marker"]');
           const pg = overlay.querySelector('[data-role="prog"]');
           if (mk) mk.style.left = `${reelPos * 100}%`;

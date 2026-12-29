@@ -57,7 +57,7 @@
       tents: [],
       picnics: [],
       npcs: [
-        { id: 'maple', gx: 13.5, gy: 8.6 }
+        { id: 'maple', gx: 15.0, gy: 9.2 }
       ],
       signs: [
         { gx: 32, gy: 10, text: '→ Campground' }
@@ -127,7 +127,7 @@
       signs: [
         { gx: 2, gy: 10, text: '← Cabin' },
         { gx: 20, gy: 20, text: '↓ Sparkle Lake' },
-        { gx: 19, gy: 3, text: '↑ Town (Coming Soon!)' }
+        { gx: 20.5, gy: 4.3, text: '↑ Town (Coming Soon!)' }
       ],
       portals: [
         { x1: 0, y1: 10, x2: 1, y2: 14, toZone: 'cabin', spawnGx: 33, spawnGy: 12 },
@@ -194,7 +194,7 @@
         { id: 'pebble', gx: 26, gy: 9.5 }
       ],
       signs: [
-        { gx: 20, gy: 2, text: '↑ Campground' },
+        { gx: 20.5, gy: 4.3, text: '↑ Campground' },
         { gx: 30, gy: 8, text: '→ Crystal Cave (Soon!)' }
       ],
       portals: [

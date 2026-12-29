@@ -39,9 +39,9 @@
   ];
 
   const ROD_LEVELS = [
-    { level: 1, name: 'Twig Rod', emoji: '🎣', cost: 0, zoneWidth: 0.34, rareBonus: 0 },
-    { level: 2, name: 'Birch Rod', emoji: '🪝', cost: 55, zoneWidth: 0.46, rareBonus: 0.14 },
-    { level: 3, name: 'Golden Rod', emoji: '✨', cost: 120, zoneWidth: 0.58, rareBonus: 0.28 }
+    { level: 1, name: 'Twig Rod', emoji: '🎣', cost: 0, zoneWidth: 0.40, rareBonus: 0 },
+    { level: 2, name: 'Birch Rod', emoji: '🪝', cost: 55, zoneWidth: 0.50, rareBonus: 0.14 },
+    { level: 3, name: 'Golden Rod', emoji: '✨', cost: 120, zoneWidth: 0.62, rareBonus: 0.28 }
   ];
 
   // Rarity weights sum cleanly to 1.00
@@ -226,7 +226,7 @@
       title: 'Controls',
       emoji: '🕹️',
       cards: [
-        { icon: '👆', title: 'Move Around', text: 'Drag anywhere on the screen or use Arrow / WASD keys to stroll through the valley.' },
+        { icon: '👆', title: 'Move Around', text: 'Tap anywhere to walk there, drag to steer, or use Arrow / WASD keys to stroll through the valley.' },
         { icon: '⚡', title: 'Big Action Button', text: 'A helpful button pops up on the right when you are near trees, rocks, berries, snacks, doors, or neighbors.' },
         { icon: '🏡', title: 'Warp Home Anytime', text: 'Tap the 🏠 button or open ⚙️ Options to zip straight back to your Cozy Cabin clearing!' }
       ]

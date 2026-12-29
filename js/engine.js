@@ -39,7 +39,9 @@
         lastTs: 0,
         destroyed: false,
         keys: {},
-        joy: { active: false, pointerId: null, originX: 0, originY: 0, curX: 0, curY: 0, dx: 0, dy: 0 },
+        joy: { active: false, pointerId: null, originX: 0, originY: 0, curX: 0, curY: 0, dx: 0, dy: 0, moved: false },
+        walkTarget: null,
+        walkStuckTimer: 0,
         bounceCooldown: 0,
         portalCooldown: 0,
         idleSparkleAccum: 0
@@ -73,6 +75,9 @@
         st.joy.active = false;
         st.joy.dx = 0;
         st.joy.dy = 0;
+        st.joy.moved = false;
+        st.walkTarget = null;
+        st.walkStuckTimer = 0;
         if (zones.campground && zones.campground.ranger) {
           zones.campground.ranger.alert = 'patrol';
           zones.campground.ranger.alertTimer = 0;
@@ -146,7 +151,7 @@
         // 2. NPCs
         for (let i = 0; i < zone.npcs.length; i += 1) {
           const n = zone.npcs[i];
-          if (Math.hypot(player.x - n.gx * TILE, player.y - n.gy * TILE) < 76) {
+          if (Math.hypot(player.x - n.gx * TILE, player.y - n.gy * TILE) < 86) {
             return { kind: 'npc', label: 'TALK', icon: '💬', target: n };
           }
         }
@@ -156,7 +161,7 @@
           if (!b.interact) continue;
           const cx = (b.gx + b.w * 0.5) * TILE;
           const cy = (b.gy + b.h) * TILE;
-          if (Math.hypot(player.x - cx, player.y - cy) < 74) {
+          if (Math.hypot(player.x - cx, player.y - cy) < 84) {
             return {
               kind: b.interact,
               label: b.interact === 'craft' ? 'CRAFT' : b.interact === 'shop' ? 'SHOP' : 'HATS',
@@ -172,7 +177,7 @@
             if (pi.type === 'cozy_bed') {
               const cx = pi.gx * TILE + 24;
               const cy = pi.gy * TILE + 24;
-              if (Math.hypot(player.x - cx, player.y - cy) < 62) {
+              if (Math.hypot(player.x - cx, player.y - cy) < 72) {
                 return { kind: 'sleep', label: 'SLEEP', icon: '🛏️', target: pi };
               }
             }
@@ -184,7 +189,7 @@
           if (p.taken) continue;
           const cx = (p.gx + 0.5) * TILE;
           const cy = (p.gy + 0.5) * TILE;
-          if (Math.hypot(player.x - cx, player.y - cy) < 68) {
+          if (Math.hypot(player.x - cx, player.y - cy) < 78) {
             return { kind: 'snatch', label: 'SNATCH', icon: '🧺', target: p };
           }
         }
@@ -192,7 +197,7 @@
         for (let i = 0; i < zone.berryBushes.length; i += 1) {
           const b = zone.berryBushes[i];
           if (!b.hasBerry) continue;
-          if (Math.hypot(player.x - (b.gx * TILE + 24), player.y - (b.gy * TILE + 24)) < 58) {
+          if (Math.hypot(player.x - (b.gx * TILE + 24), player.y - (b.gy * TILE + 24)) < 72) {
             return { kind: 'berry', label: 'PICK', icon: '🫐', target: b };
           }
         }
@@ -200,7 +205,7 @@
         for (let i = 0; i < zone.trees.length; i += 1) {
           const tr = zone.trees[i];
           if (!tr.alive) continue;
-          if (Math.hypot(player.x - (tr.gx * TILE + 24), player.y - (tr.gy * TILE + 28)) < 68) {
+          if (Math.hypot(player.x - (tr.gx * TILE + 24), player.y - (tr.gy * TILE + 28)) < 78) {
             return { kind: 'tree', label: 'CHOP', icon: '🪓', target: tr };
           }
         }
@@ -208,7 +213,7 @@
         for (let i = 0; i < zone.rocks.length; i += 1) {
           const rk = zone.rocks[i];
           if (!rk.alive) continue;
-          if (Math.hypot(player.x - (rk.gx * TILE + 24), player.y - (rk.gy * TILE + 24)) < 64) {
+          if (Math.hypot(player.x - (rk.gx * TILE + 24), player.y - (rk.gy * TILE + 24)) < 74) {
             return { kind: 'rock', label: 'MINE', icon: '⛏️', target: rk };
           }
         }
@@ -336,14 +341,32 @@
         if (st.bounceCooldown > 0) st.bounceCooldown -= dt;
         if (player.snatchAlertTimer > 0) player.snatchAlertTimer -= dt;
 
-        // Player movement (joystick + keyboard)
+        // Player movement (joystick + keyboard + tap-to-walk)
         let ix = st.joy.dx;
         let iy = st.joy.dy;
+        const keyInput = !!(st.keys.ArrowLeft || st.keys.KeyA || st.keys.ArrowRight || st.keys.KeyD || st.keys.ArrowUp || st.keys.KeyW || st.keys.ArrowDown || st.keys.KeyS);
         if (st.keys.ArrowLeft || st.keys.KeyA) ix -= 1;
         if (st.keys.ArrowRight || st.keys.KeyD) ix += 1;
         if (st.keys.ArrowUp || st.keys.KeyW) iy -= 1;
         if (st.keys.ArrowDown || st.keys.KeyS) iy += 1;
-        const mag = Math.hypot(ix, iy);
+        let mag = Math.hypot(ix, iy);
+        if (keyInput || (st.joy.moved && mag > 0.08)) {
+          st.walkTarget = null;
+          st.walkStuckTimer = 0;
+        } else if (!st.buildMode && st.walkTarget) {
+          st.walkTarget.timer -= dt;
+          const dx = st.walkTarget.x - player.x;
+          const dy = st.walkTarget.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 10 || st.walkTarget.timer <= 0) {
+            st.walkTarget = null;
+            st.walkStuckTimer = 0;
+          } else {
+            ix = dx / dist;
+            iy = dy / dist;
+            mag = 1;
+          }
+        }
         if (mag > 1) { ix /= mag; iy /= mag; }
 
         const eqDisguise = slot.equippedDisguise;
@@ -379,10 +402,24 @@
             }
           }
 
+          const prevX = player.x;
+          const prevY = player.y;
           const nx = player.x + ix * speed * dt;
           if (!Z.isSolidAt(zone, nx, player.y, slot.placedItems)) player.x = nx;
           const ny = player.y + iy * speed * dt;
           if (!Z.isSolidAt(zone, player.x, ny, slot.placedItems)) player.y = ny;
+
+          if (st.walkTarget) {
+            if (Math.hypot(player.x - prevX, player.y - prevY) < 0.5) {
+              st.walkStuckTimer += dt;
+              if (st.walkStuckTimer > 0.25) {
+                st.walkTarget = null;
+                st.walkStuckTimer = 0;
+              }
+            } else {
+              st.walkStuckTimer = 0;
+            }
+          }
 
           slot.px = player.x;
           slot.py = player.y;
@@ -452,6 +489,8 @@
               slot.py = player.y;
               st.camX = player.x;
               st.camY = player.y;
+              st.walkTarget = null;
+              st.walkStuckTimer = 0;
               st.portalCooldown = 0.9;
               safeCb('onSave');
               safeCb('onZoneChange', zones[pt.toZone]);
@@ -480,6 +519,8 @@
               slot.py = player.y;
               st.camX = player.x;
               st.camY = player.y;
+              st.walkTarget = null;
+              st.walkStuckTimer = 0;
               safeCb('onSave');
               safeCb('onZoneChange', zones.cabin);
               safeCb('onToast', 'Ranger Rick walked you home! "No sneaking snacks!" 😄');
@@ -1132,6 +1173,23 @@
           });
         }
 
+        // Tap-to-walk target marker
+        if (st.walkTarget && !st.buildMode) {
+          const wt = st.walkTarget;
+          const ringR = 12 + Math.sin(st.time * 8) * 3;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(wt.x, wt.y, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(wt.x, wt.y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
         // 6. Ranger Rick Flashlight / Vision Cone
         if (zone.ranger) {
           const r = zone.ranger;
@@ -1201,6 +1259,10 @@
               ctx.fillStyle = '#ffffff';
               ctx.font = '800 12px system-ui, sans-serif';
               ctx.textAlign = 'center';
+              ctx.strokeStyle = 'rgba(15,23,42,0.78)';
+              ctx.lineWidth = 3.5;
+              ctx.lineJoin = 'round';
+              ctx.strokeText(b.label, bx + bw * 0.5, by + bh + 16);
               ctx.fillText(b.label, bx + bw * 0.5, by + bh + 16);
             }
           });
@@ -1252,6 +1314,7 @@
               roundRect(ctx, px + 8, py + 10, 32, 26, 4);
               ctx.fill();
               if (!p.taken) {
+                ctx.fillStyle = '#ffffff';
                 ctx.font = '26px system-ui, sans-serif';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
@@ -1750,7 +1813,7 @@
           return;
         }
 
-        // Virtual joystick for walking
+        // Virtual joystick or tap-to-walk
         st.joy.active = true;
         st.joy.pointerId = e.pointerId;
         st.joy.originX = sx;
@@ -1759,6 +1822,7 @@
         st.joy.curY = sy;
         st.joy.dx = 0;
         st.joy.dy = 0;
+        st.joy.moved = false;
         if (canvas.setPointerCapture) {
           try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         }
@@ -1773,6 +1837,11 @@
         const dx = sx - st.joy.originX;
         const dy = sy - st.joy.originY;
         const d = Math.hypot(dx, dy);
+        if (d > 12) {
+          st.joy.moved = true;
+          st.walkTarget = null;
+          st.walkStuckTimer = 0;
+        }
         const maxR = 46;
         const scale = d > maxR ? maxR / d : 1;
         st.joy.curX = st.joy.originX + dx * scale;
@@ -1783,10 +1852,27 @@
 
       function onPointerUp(e) {
         if (e.pointerId !== st.joy.pointerId) return;
+        const wasTap = !st.joy.moved && !st.buildMode && !st.paused;
         st.joy.active = false;
         st.joy.pointerId = null;
         st.joy.dx = 0;
         st.joy.dy = 0;
+        st.joy.moved = false;
+        if (wasTap) {
+          const rect = canvas.getBoundingClientRect();
+          const sx = e.clientX - rect.left;
+          const sy = e.clientY - rect.top;
+          let wx = sx - (st.width * 0.5 - st.camX);
+          let wy = sy - (st.height * 0.5 - st.camY);
+          if (Math.hypot(wx - player.x, wy - player.y) < 42 && getNearestAction()) {
+            triggerAction();
+          } else {
+            wx = Math.max(TILE, Math.min((D.ZONE_COLS - 1) * TILE, wx));
+            wy = Math.max(TILE * 1.2, Math.min((D.ZONE_ROWS - 1) * TILE, wy));
+            st.walkTarget = { x: wx, y: wy, timer: 4.5 };
+            st.walkStuckTimer = 0;
+          }
+        }
       }
 
       function onKeyDown(e) {
@@ -1821,11 +1907,16 @@
       return {
         syncFromSlot,
         triggerAction,
-        setPaused(p) { st.paused = !!p; st.joy.active = false; st.joy.dx = 0; st.joy.dy = 0; },
+        setPaused(p) {
+          st.paused = !!p;
+          st.joy.active = false; st.joy.dx = 0; st.joy.dy = 0; st.joy.moved = false;
+          if (st.paused) { st.walkTarget = null; st.walkStuckTimer = 0; }
+        },
         setBuildMode(on, tool) {
           st.buildMode = !!on;
           if (tool) st.buildTool = tool;
-          st.joy.active = false; st.joy.dx = 0; st.joy.dy = 0;
+          st.joy.active = false; st.joy.dx = 0; st.joy.dy = 0; st.joy.moved = false;
+          if (st.buildMode) { st.walkTarget = null; st.walkStuckTimer = 0; }
         },
         setBuildTool(tool) { st.buildTool = tool; },
         getZone() { return currentZone(); },
