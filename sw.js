@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pinecone-valley-v2';
+const CACHE_NAME = 'pinecone-valley-v3';
 
 const CORE_ASSETS = [
   './',
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   './js/systems/sneak.js',
   './js/systems/fishing.js',
   './js/systems/builder.js',
+  './js/gamepad.js',
   './js/engine.js',
   './js/ui.js',
   './js/app.js'

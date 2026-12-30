@@ -188,6 +188,33 @@
         const dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
         lastTs = ts;
 
+        // Bluetooth Controller support inside pier fishing modal
+        const gpApi = window.PVGamepad;
+        if (gpApi && gpApi.isConnected && gpApi.isConnected()) {
+          if (typeof gpApi.poll === 'function') gpApi.poll();
+          if (gpApi.consumePress('b')) {
+            const closeBtn = overlay.querySelector('[data-role="close"]');
+            if (closeBtn) closeBtn.click();
+            else { cleanup(); onClose(); }
+            return;
+          }
+          if (gpApi.consumePress('a')) {
+            if (phase === 'cast') {
+              const castBtn = overlay.querySelector('[data-role="cast"]');
+              if (castBtn) castBtn.click();
+            } else if (phase === 'bite') {
+              const hookBtn = overlay.querySelector('[data-role="hook"]');
+              if (hookBtn) hookBtn.click();
+            } else if (phase === 'reel') {
+              const reelBtn = overlay.querySelector('[data-role="reel-tap"]');
+              if (reelBtn) reelBtn.click();
+            } else if (phase === 'caught') {
+              const againBtn = overlay.querySelector('[data-role="again"]');
+              if (againBtn) againBtn.click();
+            }
+          }
+        }
+
         if (phase === 'wait') {
           timer += dt;
           if (timer >= biteAt) {

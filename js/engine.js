@@ -34,6 +34,11 @@
         stepAccum: 0,
         buildMode: false,
         buildTool: 'wood_floor',
+        buildCursorGx: Math.floor((D.YARD_RECT.x1 + D.YARD_RECT.x2) / 2),
+        buildCursorGy: Math.floor((D.YARD_RECT.y1 + D.YARD_RECT.y2) / 2),
+        buildCursorDir: '',
+        buildCursorTimer: 0,
+        buildCursorActive: false,
         paused: false,
         rafId: 0,
         lastTs: 0,
@@ -341,7 +346,69 @@
         if (st.bounceCooldown > 0) st.bounceCooldown -= dt;
         if (player.snatchAlertTimer > 0) player.snatchAlertTimer -= dt;
 
-        // Player movement (joystick + keyboard + tap-to-walk)
+        // Player movement (joystick + keyboard + gamepad + tap-to-walk)
+        const gpApi = window.PVGamepad;
+        const gp = gpApi && gpApi.getState ? gpApi.getState() : null;
+        const gpConnected = !!(gp && gp.connected);
+
+        if (st.buildMode) {
+          const yr = D.YARD_RECT;
+          if (gpConnected) {
+            st.buildCursorActive = true;
+            let cd = '';
+            if (gp.left || gp.lx < -0.35) cd = 'left';
+            else if (gp.right || gp.lx > 0.35) cd = 'right';
+            else if (gp.up || gp.ly < -0.35) cd = 'up';
+            else if (gp.down || gp.ly > 0.35) cd = 'down';
+
+            if (cd) {
+              const step = (dir) => {
+                if (dir === 'left') st.buildCursorGx -= 1;
+                else if (dir === 'right') st.buildCursorGx += 1;
+                else if (dir === 'up') st.buildCursorGy -= 1;
+                else if (dir === 'down') st.buildCursorGy += 1;
+                st.buildCursorGx = Math.max(yr.x1, Math.min(yr.x2, st.buildCursorGx));
+                st.buildCursorGy = Math.max(yr.y1, Math.min(yr.y2, st.buildCursorGy));
+              };
+              if (cd !== st.buildCursorDir) {
+                st.buildCursorDir = cd;
+                st.buildCursorTimer = 0.14;
+                step(cd);
+              } else {
+                st.buildCursorTimer -= dt;
+                if (st.buildCursorTimer <= 0) {
+                  st.buildCursorTimer = 0.14;
+                  step(cd);
+                }
+              }
+            } else {
+              st.buildCursorDir = '';
+              st.buildCursorTimer = 0;
+            }
+
+            if (gpApi.consumePress('a')) {
+              placeAtTile(st.buildCursorGx, st.buildCursorGy);
+            }
+            if (gpApi.consumePress('lb')) {
+              safeCb('onCycleBuildTool', -1);
+            } else if (gpApi.consumePress('rb')) {
+              safeCb('onCycleBuildTool', 1);
+            }
+            if (gpApi.consumePress('b')) {
+              safeCb('onExitBuild');
+            }
+          } else {
+            st.buildCursorDir = '';
+            st.buildCursorTimer = 0;
+          }
+        } else {
+          st.buildCursorDir = '';
+          st.buildCursorTimer = 0;
+          if (gpConnected && gpApi.consumePress('a')) {
+            triggerAction();
+          }
+        }
+
         let ix = st.joy.dx;
         let iy = st.joy.dy;
         const keyInput = !!(st.keys.ArrowLeft || st.keys.KeyA || st.keys.ArrowRight || st.keys.KeyD || st.keys.ArrowUp || st.keys.KeyW || st.keys.ArrowDown || st.keys.KeyS);
@@ -349,8 +416,20 @@
         if (st.keys.ArrowRight || st.keys.KeyD) ix += 1;
         if (st.keys.ArrowUp || st.keys.KeyW) iy -= 1;
         if (st.keys.ArrowDown || st.keys.KeyS) iy += 1;
+        let gpInput = false;
+        if (gpConnected && !st.buildMode) {
+          if (Math.abs(gp.lx) > 0 || Math.abs(gp.ly) > 0) {
+            ix += gp.lx;
+            iy += gp.ly;
+            gpInput = true;
+          }
+          if (gp.left) { ix -= 1; gpInput = true; }
+          if (gp.right) { ix += 1; gpInput = true; }
+          if (gp.up) { iy -= 1; gpInput = true; }
+          if (gp.down) { iy += 1; gpInput = true; }
+        }
         let mag = Math.hypot(ix, iy);
-        if (keyInput || (st.joy.moved && mag > 0.08)) {
+        if (keyInput || gpInput || (st.joy.moved && mag > 0.08)) {
           st.walkTarget = null;
           st.walkStuckTimer = 0;
         } else if (!st.buildMode && st.walkTarget) {
@@ -1119,6 +1198,35 @@
             for (let gy = yr.y1; gy <= yr.y2 + 1; gy += 1) {
               ctx.beginPath(); ctx.moveTo(yx, gy * TILE); ctx.lineTo(yx + yw, gy * TILE); ctx.stroke();
             }
+            const gpDraw = window.PVGamepad && window.PVGamepad.isConnected && window.PVGamepad.isConnected();
+            if (gpDraw || st.buildCursorActive) {
+              const cx = st.buildCursorGx * TILE;
+              const cy = st.buildCursorGy * TILE;
+              const pulse = 0.55 + Math.sin(st.time * 7) * 0.35;
+              ctx.save();
+              ctx.fillStyle = `rgba(254, 240, 138, ${0.18 + pulse * 0.2})`;
+              roundRect(ctx, cx + 2, cy + 2, TILE - 4, TILE - 4, 6);
+              ctx.fill();
+              ctx.strokeStyle = `rgba(254, 240, 138, ${0.65 + pulse * 0.35})`;
+              ctx.lineWidth = 4;
+              roundRect(ctx, cx + 2, cy + 2, TILE - 4, TILE - 4, 6);
+              ctx.stroke();
+              const def = st.buildTool !== 'erase' ? D.BUILD_MAP[st.buildTool] : null;
+              if (def) {
+                ctx.globalAlpha = 0.72;
+                ctx.font = '26px system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(def.emoji, cx + TILE * 0.5, cy + TILE * 0.5);
+              } else if (st.buildTool === 'erase') {
+                ctx.globalAlpha = 0.85;
+                ctx.font = '22px system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('🧹', cx + TILE * 0.5, cy + TILE * 0.5);
+              }
+              ctx.restore();
+            }
           }
           // Draw walkable placed items first
           slot.placedItems.forEach((pi) => {
@@ -1786,6 +1894,21 @@
         }
       }
 
+      function placeAtTile(gx, gy) {
+        const slot = getSlot();
+        if (!slot) return;
+        const res = window.PVBuilder.placeOrRemove(slot, gx, gy, st.buildTool);
+        if (res.ok) {
+          window.PVAudio.playBuild();
+          markGuide(slot, 'build');
+          spawnParticles(gx * TILE + 24, gy * TILE + 24, 8, ['#fde047', '#4ade80', '#ffffff'], 40, 110, 40);
+          safeCb('onSave');
+          safeCb('onBuildChanged');
+        } else if (res.reason) {
+          safeCb('onToast', res.reason);
+        }
+      }
+
       function onPointerDown(e) {
         if (st.paused) return;
         e.preventDefault();
@@ -1799,17 +1922,11 @@
           const wy = sy - (st.height * 0.5 - st.camY);
           const gx = Math.floor(wx / TILE);
           const gy = Math.floor(wy / TILE);
-          const slot = getSlot();
-          const res = window.PVBuilder.placeOrRemove(slot, gx, gy, st.buildTool);
-          if (res.ok) {
-            window.PVAudio.playBuild();
-            markGuide(slot, 'build');
-            spawnParticles(gx * TILE + 24, gy * TILE + 24, 8, ['#fde047', '#4ade80', '#ffffff'], 40, 110, 40);
-            safeCb('onSave');
-            safeCb('onBuildChanged');
-          } else if (res.reason) {
-            safeCb('onToast', res.reason);
+          if (window.PVBuilder.inYard(gx, gy)) {
+            st.buildCursorGx = gx;
+            st.buildCursorGy = gy;
           }
+          placeAtTile(gx, gy);
           return;
         }
 
@@ -1916,7 +2033,16 @@
           st.buildMode = !!on;
           if (tool) st.buildTool = tool;
           st.joy.active = false; st.joy.dx = 0; st.joy.dy = 0; st.joy.moved = false;
-          if (st.buildMode) { st.walkTarget = null; st.walkStuckTimer = 0; }
+          if (st.buildMode) {
+            const yr = D.YARD_RECT;
+            st.buildCursorGx = Math.max(yr.x1, Math.min(yr.x2, st.buildCursorGx));
+            st.buildCursorGy = Math.max(yr.y1, Math.min(yr.y2, st.buildCursorGy));
+            st.buildCursorActive = !!(window.PVGamepad && window.PVGamepad.isConnected && window.PVGamepad.isConnected());
+            st.buildCursorDir = '';
+            st.buildCursorTimer = 0;
+            st.walkTarget = null;
+            st.walkStuckTimer = 0;
+          }
         },
         setBuildTool(tool) { st.buildTool = tool; },
         getZone() { return currentZone(); },

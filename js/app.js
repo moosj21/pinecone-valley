@@ -13,12 +13,14 @@
     gameScreen: $('game-screen'),
     slotGrid: $('slot-grid'),
     offlineBadge: $('offline-badge'),
+    titleGamepad: $('title-gamepad'),
     titleSoundBtn: $('title-sound-btn'),
     canvas: $('game-canvas'),
     hudZone: $('hud-zone'),
     hudClock: $('hud-clock'),
     hudCoins: $('hud-coins'),
     hudBoost: $('hud-boost'),
+    hudGamepad: $('hud-gamepad'),
     hudDisguisePill: $('hud-disguise-pill'),
     btnGuide: $('btn-guide'),
     btnOptions: $('btn-options'),
@@ -54,6 +56,12 @@
   let toastTimer = 0;
   let hudTimer = 0;
   let lastActionKey = '';
+  let gpFocusEl = null;
+  let gpFocusIdx = 0;
+  let gpNavDir = '';
+  let gpNavTimer = 0;
+  let gpLastTs = 0;
+  let gpRafId = 0;
 
   const ZONE_LABELS = {
     cabin: '🏡 Cabin Yard',
@@ -203,6 +211,27 @@
         renderBuildToolbar();
       });
     });
+  }
+
+  function cycleBuildTool(dir) {
+    if (!activeSlot || !buildMode) return;
+    const crafted = activeSlot.crafted || {};
+    const items = Array.isArray(D.BUILD_ITEMS) ? D.BUILD_ITEMS : [];
+    const toolIds = items.filter((it) => (crafted[it.id] || 0) > 0).map((it) => it.id);
+    toolIds.push('erase');
+    let idx = toolIds.indexOf(buildTool);
+    if (idx === -1) idx = 0;
+    const step = dir < 0 ? -1 : 1;
+    buildTool = toolIds[(idx + step + toolIds.length) % toolIds.length];
+    Audio.playClick();
+    if (engine && engine.setBuildTool) engine.setBuildTool(buildTool);
+    renderBuildToolbar();
+    const activeBtn = buildTool === 'erase'
+      ? el.buildErase
+      : el.buildItems.querySelector(`[data-btool="${buildTool}"]`);
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      try { activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+    }
   }
 
   function setBuildMode(on) {
@@ -405,6 +434,8 @@
         onCraft: openCraftModal,
         onDisguise: openDisguiseModal,
         onTalk: openVillagerModal,
+        onCycleBuildTool: cycleBuildTool,
+        onExitBuild: () => setBuildMode(false),
         onBuildChanged: () => {
           if (activeSlot) {
             if (!activeSlot.guideDone) activeSlot.guideDone = {};
@@ -576,7 +607,207 @@
     el.buildDone.addEventListener('click', () => { Audio.playClick(); setBuildMode(false); });
   }
 
+  function syncGamepadPills() {
+    const connected = !!(window.PVGamepad && window.PVGamepad.isConnected && window.PVGamepad.isConnected());
+    if (el.titleGamepad) el.titleGamepad.classList.toggle('hidden', !connected);
+    if (el.hudGamepad) el.hudGamepad.classList.toggle('hidden', !connected);
+    return connected;
+  }
+
+  function clearGpFocus() {
+    if (gpFocusEl) {
+      gpFocusEl.classList.remove('gp-focus');
+      gpFocusEl = null;
+    }
+    document.querySelectorAll('.gp-focus').forEach((node) => node.classList.remove('gp-focus'));
+  }
+
+  function getVisibleButtons(root) {
+    if (!root) return [];
+    return Array.from(root.querySelectorAll('button:not(:disabled)')).filter((b) => {
+      if (b.closest('.hidden')) return false;
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  }
+
+  function setGpFocus(btn, idx, scroll) {
+    if (!btn) {
+      clearGpFocus();
+      return;
+    }
+    if (gpFocusEl !== btn) {
+      clearGpFocus();
+      gpFocusEl = btn;
+      gpFocusIdx = idx;
+      gpFocusEl.classList.add('gp-focus');
+      if (scroll && typeof gpFocusEl.scrollIntoView === 'function') {
+        try { gpFocusEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+      }
+    }
+  }
+
+  function moveGpFocus(btns, dir) {
+    if (!btns.length) return;
+    let cur = btns.indexOf(gpFocusEl);
+    if (cur === -1) cur = Math.min(gpFocusIdx, btns.length - 1);
+    let next = cur;
+    if (dir === 'left') {
+      next = (cur - 1 + btns.length) % btns.length;
+    } else if (dir === 'right') {
+      next = (cur + 1) % btns.length;
+    } else {
+      const cr = btns[cur].getBoundingClientRect();
+      const cx = cr.left + cr.width * 0.5;
+      const cy = cr.top + cr.height * 0.5;
+      let bestIdx = -1;
+      let bestScore = Infinity;
+      for (let i = 0; i < btns.length; i += 1) {
+        if (i === cur) continue;
+        const r = btns[i].getBoundingClientRect();
+        const dy = (r.top + r.height * 0.5) - cy;
+        if (dir === 'up' && dy >= -10) continue;
+        if (dir === 'down' && dy <= 10) continue;
+        const dx = Math.abs((r.left + r.width * 0.5) - cx);
+        const score = Math.abs(dy) + dx * 1.4;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+      next = bestIdx !== -1
+        ? bestIdx
+        : (dir === 'up' ? (cur - 1 + btns.length) % btns.length : (cur + 1) % btns.length);
+    }
+    setGpFocus(btns[next], next, true);
+  }
+
+  function updateGpMenuNav(root, gp, dt) {
+    const btns = getVisibleButtons(root);
+    if (!btns.length) {
+      clearGpFocus();
+      return;
+    }
+    if (!gpFocusEl || !gpFocusEl.isConnected || btns.indexOf(gpFocusEl) === -1) {
+      const clamped = Math.max(0, Math.min(gpFocusIdx, btns.length - 1));
+      setGpFocus(btns[clamped], clamped, false);
+    }
+    let dir = '';
+    if (gp.up || gp.ly < -0.4) dir = 'up';
+    else if (gp.down || gp.ly > 0.4) dir = 'down';
+    else if (gp.left || gp.lx < -0.4) dir = 'left';
+    else if (gp.right || gp.lx > 0.4) dir = 'right';
+
+    if (dir) {
+      if (dir !== gpNavDir) {
+        gpNavDir = dir;
+        gpNavTimer = 0.24;
+        moveGpFocus(btns, dir);
+      } else {
+        gpNavTimer -= dt;
+        if (gpNavTimer <= 0) {
+          gpNavTimer = 0.14;
+          moveGpFocus(btns, dir);
+        }
+      }
+    } else {
+      gpNavDir = '';
+      gpNavTimer = 0;
+    }
+  }
+
+  function pollGamepadLoop(ts) {
+    const dt = Math.min(0.05, gpLastTs ? (ts - gpLastTs) / 1000 : 0.016);
+    gpLastTs = ts;
+    const api = window.PVGamepad;
+    if (api && typeof api.poll === 'function') {
+      const gp = api.poll();
+      const connected = syncGamepadPills();
+      if (connected && gp) {
+        const modalOpen = !el.overlay.classList.contains('hidden');
+        const onTitle = !el.titleScreen.classList.contains('hidden');
+
+        if (modalOpen) {
+          // Fishing modal manages its own A/B phases in fishing.js
+          if (el.overlay.querySelector('.fishing-modal')) {
+            clearGpFocus();
+          } else {
+            updateGpMenuNav(el.overlay, gp, dt);
+            if (api.consumePress('a') && gpFocusEl && !gpFocusEl.disabled) {
+              Audio.unlock();
+              gpFocusEl.click();
+            } else if (api.consumePress('b')) {
+              const cancelBtn = el.overlay.querySelector('[data-role="cancel"]') || el.overlay.querySelector('[data-role="close"]');
+              if (cancelBtn) {
+                cancelBtn.click();
+              } else if (onTitle) {
+                el.overlay.classList.add('hidden');
+                el.overlay.innerHTML = '';
+              } else {
+                closeModal();
+              }
+            }
+          }
+        } else if (onTitle) {
+          updateGpMenuNav(el.titleScreen, gp, dt);
+          if (api.consumePress('a') && gpFocusEl && !gpFocusEl.disabled) {
+            Audio.unlock();
+            gpFocusEl.click();
+          } else if (api.consumePress('b') && pendingDeleteIdx !== -1) {
+            Audio.playClick();
+            pendingDeleteIdx = -1;
+            renderTitleSlots();
+          }
+        } else if (activeSlot) {
+          clearGpFocus();
+          gpNavDir = '';
+          gpNavTimer = 0;
+
+          if (api.consumePress('x')) {
+            Audio.playClick();
+            openBagModal();
+          } else if (api.consumePress('y')) {
+            Audio.playClick();
+            setBuildMode(!buildMode);
+          } else if (api.consumePress('start')) {
+            Audio.playClick();
+            openOptionsModal();
+          } else if (api.consumePress('select')) {
+            Audio.playClick();
+            openGuideModal();
+          } else if (!buildMode) {
+            if (api.consumePress('lb')) {
+              Audio.playClick();
+              openDisguiseModal();
+            } else if (api.consumePress('rb')) {
+              Audio.playClick();
+              openJournalModal();
+            }
+          }
+        }
+      } else {
+        clearGpFocus();
+        gpNavDir = '';
+        gpNavTimer = 0;
+      }
+    }
+    gpRafId = window.requestAnimationFrame(pollGamepadLoop);
+  }
+
+  function initGamepad() {
+    if (!window.PVGamepad) return;
+    if (window.PVGamepad.onConnectionChange) {
+      window.PVGamepad.onConnectionChange((connected) => {
+        syncGamepadPills();
+        if (!connected) clearGpFocus();
+      });
+    }
+    syncGamepadPills();
+    if (!gpRafId) gpRafId = window.requestAnimationFrame(pollGamepadLoop);
+  }
+
   bindEvents();
   renderTitleSlots();
   registerServiceWorker();
+  initGamepad();
 })();

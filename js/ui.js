@@ -37,7 +37,8 @@
       cards: [
         { icon: '👆', title: 'Move Around', text: 'Tap anywhere to walk there, drag to steer, or use Arrow / WASD keys.' },
         { icon: '⚡', title: 'Big Action Button', text: 'Tap the right-side button when near trees, berries, snacks, doors, or neighbors.' },
-        { icon: '🏡', title: 'Warp Home', text: 'Tap 🏠 or open ⚙️ Options to zip back to your Cozy Cabin clearing!' }
+        { icon: '🏡', title: 'Warp Home', text: 'Tap 🏠 or open ⚙️ Options to zip back to your Cozy Cabin clearing!' },
+        { icon: '🎮', title: 'Bluetooth Controller', text: 'Left Stick / D-pad walks or picks buttons • A = Action / Fish / Place • B = Back • X = Bag • Y = Build • LB / RB = Disguises / Journal • Start = Options.' }
       ]
     },
     {

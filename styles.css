@@ -138,6 +138,20 @@ input[type="text"] {
   color: #fef08a;
 }
 
+.pv-gamepad-pill {
+  background: rgba(20, 83, 45, 0.88);
+  border-color: rgba(254, 240, 138, 0.72);
+  color: #fef9c3;
+}
+
+.gp-focus {
+  outline: 3px solid #fef08a !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(250, 204, 21, 0.45) !important;
+  position: relative;
+  z-index: 2;
+}
+
 .pv-title-content {
   position: relative;
   z-index: 2;
